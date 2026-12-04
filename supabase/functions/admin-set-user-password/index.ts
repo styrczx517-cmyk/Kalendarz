@@ -1,0 +1,106 @@
+import { createClient } from 'jsr:@supabase/supabase-js@2'
+
+const productionOrigin = 'https://kalendarz-43r.pages.dev'
+const allowedOrigins = new Set([
+  productionOrigin,
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+])
+
+function isAllowedOrigin(origin: string | null) {
+  if (!origin) return true
+  if (allowedOrigins.has(origin)) return true
+
+  try {
+    return new URL(origin).hostname.endsWith('.kalendarz-43r.pages.dev')
+  } catch {
+    return false
+  }
+}
+
+Deno.serve(async (request) => {
+  const origin = request.headers.get('origin')
+  if (!isAllowedOrigin(origin)) {
+    return Response.json({ error: 'Origin not allowed.' }, { status: 403 })
+  }
+
+  const corsHeaders = {
+    'Access-Control-Allow-Origin': origin ?? productionOrigin,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Vary': 'Origin',
+  }
+
+  if (request.method === 'OPTIONS') {
+    return new Response('ok', { headers: corsHeaders })
+  }
+  if (request.method !== 'POST') {
+    return Response.json({ error: 'Method not allowed.' }, { status: 405, headers: corsHeaders })
+  }
+
+  const supabaseUrl = Deno.env.get('SUPABASE_URL')
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+  const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  if (!supabaseUrl || !anonKey || !serviceRoleKey) {
+    console.error('Password administration function is missing Supabase environment variables.')
+    return Response.json({ error: 'Password service is not configured.' }, { status: 500, headers: corsHeaders })
+  }
+
+  const authorization = request.headers.get('Authorization')
+  const accessToken = authorization?.match(/^Bearer\s+(.+)$/i)?.[1]
+  if (!accessToken) {
+    return Response.json({ error: 'Authentication required.' }, { status: 401, headers: corsHeaders })
+  }
+
+  const authClient = createClient(supabaseUrl, anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { data: { user }, error: authError } = await authClient.auth.getUser(accessToken)
+  if (authError || !user) {
+    return Response.json({ error: 'Authentication required.' }, { status: 401, headers: corsHeaders })
+  }
+
+  const adminClient = createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  })
+  const { data: profile, error: profileError } = await adminClient
+    .from('profiles')
+    .select('role')
+    .eq('id', user.id)
+    .maybeSingle()
+  if (profileError) {
+    console.error('Could not verify admin role:', profileError.message)
+    return Response.json({ error: 'Unable to verify administrator access.' }, { status: 500, headers: corsHeaders })
+  }
+  if (profile?.role !== 'admin') {
+    return Response.json({ error: 'Administrator access required.' }, { status: 403, headers: corsHeaders })
+  }
+
+  let payload: unknown
+  try {
+    payload = await request.json()
+  } catch {
+    return Response.json({ error: 'Invalid request body.' }, { status: 400, headers: corsHeaders })
+  }
+
+  if (!payload || typeof payload !== 'object') {
+    return Response.json({ error: 'Invalid request body.' }, { status: 400, headers: corsHeaders })
+  }
+
+  const { targetUserId, password } = payload as Record<string, unknown>
+  if (typeof targetUserId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
+    return Response.json({ error: 'A valid target user ID is required.' }, { status: 400, headers: corsHeaders })
+  }
+  if (typeof password !== 'string' || password.length < 12 || password.length > 72) {
+    return Response.json({ error: 'Password must be between 12 and 72 characters.' }, { status: 400, headers: corsHeaders })
+  }
+
+  const { error: updateError } = await adminClient.auth.admin.updateUserById(targetUserId, { password })
+  if (updateError) {
+    console.error('Could not update user password:', updateError.message)
+    return Response.json({ error: 'Unable to update the selected account password.' }, { status: 400, headers: corsHeaders })
+  }
+
+  console.info('Administrator changed a user password.', { adminUserId: user.id, targetUserId })
+  return Response.json({ success: true }, { status: 200, headers: corsHeaders })
+})

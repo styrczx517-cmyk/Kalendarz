@@ -51,6 +51,13 @@ Nie publikuj pliku `.env.local` i nie umieszczaj w kodzie klucza `service_role`.
 5. W Supabase Dashboard → Authentication → URL Configuration dodaj produkcyjny adres do **Site URL** i **Redirect URLs**, np. `https://twoja-domena.pl/**`.
 6. Zanim udostępnisz aplikację publicznie, włącz potwierdzanie e-mail i sprawdź polityki RLS.
 7. Access Tokeny CLI i klucze serwerowe należy trzymać poza repozytorium i frontendem.
+8. Aby włączyć administracyjne ustawianie haseł tymczasowych, wdroż Edge Function:
+
+   ```powershell
+   npx supabase functions deploy admin-set-user-password --project-ref TWOJ_PROJECT_REF
+   ```
+
+   Funkcja weryfikuje sesję i rolę administratora po stronie serwera. Klucz `service_role` musi pozostać wyłącznie w sekretach Supabase Functions i nigdy nie może trafić do `.env.local`, Cloudflare Pages ani kodu frontendowego.
 
 ## Polecenia
 
@@ -69,6 +76,7 @@ Nie publikuj pliku `.env.local` i nie umieszczaj w kodzie klucza `service_role`.
 - Habit tracker z celami tygodniowymi, historią postępu, seriami regularności i kolejką offline dla wpisów wykonania.
 - Prywatne wpisy nastroju, refleksje, historia i podsumowanie ostatnich 90 dni; statystyki nie są diagnozą.
 - Rola `admin` i panel administratora do przeglądania profili oraz zmiany ról użytkowników. Konto `styrczxpro@gmail.com` jest automatycznie administratorem po rejestracji.
+- Administrator może ustawić użytkownikowi hasło tymczasowe przez zabezpieczoną Supabase Edge Function; użytkownik nie jest automatycznie wylogowywany i powinien zmienić hasło po zalogowaniu.
 - Ustawienia konta: edycja nazwy profilu, zmiana hasła i e-maila z potwierdzeniem, wybór motywu, wylogowanie z bieżącego lub wszystkich urządzeń.
 - Prywatne notatki z formatowaniem Tiptap, listami, checklistami, linkami, tabelami, ulubionymi i przypinaniem; automatyczny zapis oraz wersje poprzedniej treści.
 - Prywatny dziennik i liczniki dat.
