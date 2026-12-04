@@ -7,6 +7,7 @@ import { getSupabase } from '../../lib/supabase'
 type Profile = {
   id: string
   display_name: string
+  email: string | null
   role: 'user' | 'admin'
   created_at: string
   avatar_url: string | null
@@ -18,10 +19,7 @@ export function AdminPage() {
   const { data: profiles = [], isLoading, error } = useQuery({
     queryKey: ['admin-profiles'],
     queryFn: async () => {
-      const { data, error: queryError } = await getSupabase()
-        .from('profiles')
-        .select('id,display_name,role,created_at,avatar_url')
-        .order('created_at', { ascending: false })
+      const { data, error: queryError } = await getSupabase().rpc('admin_list_profiles')
       if (queryError) throw queryError
       return data as Profile[]
     },
@@ -45,6 +43,7 @@ export function AdminPage() {
     if (!term) return profiles
     return profiles.filter((profile) =>
       profile.display_name.toLocaleLowerCase('pl').includes(term) ||
+      profile.email?.toLocaleLowerCase('pl').includes(term) ||
       profile.id.toLocaleLowerCase().includes(term),
     )
   }, [profiles, search])
@@ -60,9 +59,9 @@ export function AdminPage() {
     <div className="collection-controls card"><div className="search-field"><Search size={16} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Szukaj po nazwie lub ID…" aria-label="Szukaj użytkowników" /></div></div>
     {error && <div className="notice error" role="alert">{error.message}</div>}
     {isLoading ? <div className="loading-state"><span className="spinner" />Ładowanie użytkowników…</div> : <div className="admin-users card">
-      <div className="admin-table-head"><span>Użytkownik</span><span>Rola</span><span>Zarejestrowano</span><span /></div>
+      <div className="admin-table-head"><span>Użytkownik i e-mail</span><span>Rola</span><span>Zarejestrowano</span><span /></div>
       {visibleProfiles.map((profile) => <div className="admin-table-row" key={profile.id}>
-        <div className="admin-user"><span className="avatar">{(profile.display_name || 'U').slice(0, 1).toLocaleUpperCase('pl')}</span><span><strong>{profile.display_name || 'Użytkownik bez nazwy'}</strong><small>{profile.id}</small></span></div>
+        <div className="admin-user"><span className="avatar">{(profile.display_name || 'U').slice(0, 1).toLocaleUpperCase('pl')}</span><span><strong>{profile.display_name || 'Użytkownik bez nazwy'}</strong><small className="admin-user-email">{profile.email || 'Brak adresu e-mail'}</small><small className="admin-user-id">{profile.id}</small></span></div>
         <span className={`role-badge ${profile.role}`}>{profile.role === 'admin' ? <Crown size={12} /> : <UserRound size={12} />}{profile.role === 'admin' ? 'Administrator' : 'Użytkownik'}</span>
         <time>{new Date(profile.created_at).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' })}</time>
         <select
