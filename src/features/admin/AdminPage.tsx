@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronLeft, ChevronRight, Crown, Eye, KeyRound, Search, UserRound, X } from 'lucide-react'
+import { CheckCircle2, ChevronLeft, ChevronRight, Crown, Eye, KeyRound, Search, UserRound, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { getSupabase } from '../../lib/supabase'
@@ -101,6 +101,35 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
     },
     onError: (reason) => toast.error(reason instanceof Error ? reason.message : 'Nie udało się zmienić hasła.'),
   })
+  const confirmUserEmail = useMutation({
+    mutationFn: async (profile: Profile) => {
+      const { data, error: functionError } = await getSupabase().functions.invoke('admin-confirm-user-email', {
+        body: { targetUserId: profile.id },
+      })
+      if (functionError) {
+        if (functionError.context instanceof Response) {
+          const responseBody: unknown = await functionError.context.clone().json()
+          if (responseBody && typeof responseBody === 'object' && 'error' in responseBody && typeof responseBody.error === 'string') {
+            throw new Error(responseBody.error)
+          }
+        }
+        throw functionError
+      }
+      if (!data?.success) throw new Error('Serwer nie potwierdził weryfikacji adresu e-mail.')
+      return { alreadyVerified: Boolean(data.alreadyVerified) }
+    },
+    onSuccess: async (result, profile) => {
+      setDetailsTarget((current) => current?.id === profile.id
+        ? { ...current, email_verified: true, account_status: current.account_status === 'pending' ? 'active' : current.account_status }
+        : current)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-user-directory'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-dashboard-summary'] }),
+      ])
+      toast.success(result.alreadyVerified ? 'Adres e-mail był już potwierdzony.' : 'Potwierdzono adres e-mail użytkownika.')
+    },
+    onError: (reason) => toast.error(reason instanceof Error ? reason.message : 'Nie udało się potwierdzić adresu e-mail.'),
+  })
   const totalCount = profiles[0]?.total_count ?? 0
   const totalPages = Math.max(1, Math.ceil(totalCount / 25))
   function submitPasswordChange(event: FormEvent<HTMLFormElement>) {
@@ -115,6 +144,13 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
       return
     }
     changeUserPassword.mutate({ profile: passwordTarget, password: temporaryPassword })
+  }
+  function requestEmailConfirmation(profile: Profile) {
+    if (profile.email_verified || profile.account_status !== 'pending' || !profile.email) return
+    const account = profile.email
+    if (window.confirm(`Czy na pewno ręcznie potwierdzić adres e-mail konta ${account}? Użytkownik nie będzie musiał kliknąć linku weryfikacyjnego.`)) {
+      confirmUserEmail.mutate(profile)
+    }
   }
 
   return <section className="page-section">
@@ -154,6 +190,13 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
           {appRoles.map((role) => <option key={role} value={role} disabled={role === 'owner' && actorRole !== 'owner'}>{appRoleLabels[role]}</option>)}
         </select>
         <span className="admin-row-actions">
+          {!profile.email_verified && profile.account_status === 'pending' && profile.email && <button
+            className="button secondary admin-password-button"
+            type="button"
+            disabled={confirmUserEmail.isPending}
+            aria-label={`Potwierdź adres e-mail: ${profile.email || profile.display_name || profile.id}`}
+            onClick={() => requestEmailConfirmation(profile)}
+          ><CheckCircle2 size={14} />Potwierdź e-mail</button>}
           <button className="button secondary admin-password-button" type="button" aria-label={`Szczegóły konta: ${profile.email || profile.display_name || profile.id}`} onClick={() => setDetailsTarget(profile)}><Eye size={14} />Szczegóły</button>
           <button className="button secondary admin-password-button" type="button" disabled={actorRole !== 'owner' && profile.role === 'owner'} aria-label={`Ustaw hasło tymczasowe: ${profile.email || profile.display_name || profile.id}`} onClick={() => {
             setPasswordTarget(profile)
