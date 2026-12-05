@@ -22,12 +22,17 @@ export function AuthPage() {
         const { error: authError } = await client.auth.signUp({
           email,
           password,
-          options: { data: { display_name: name.trim() } },
+          options: {
+            data: { display_name: name.trim() },
+            emailRedirectTo: window.location.origin,
+          },
         })
         if (authError) throw authError
         setMessage('Sprawdź swoją skrzynkę — wysłaliśmy link potwierdzający adres e-mail.')
       } else if (mode === 'reset') {
-        const { error: authError } = await client.auth.resetPasswordForEmail(email)
+        const { error: authError } = await client.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin,
+        })
         if (authError) throw authError
         setMessage('Jeśli konto istnieje, otrzymasz wiadomość z linkiem do zmiany hasła.')
       } else {
