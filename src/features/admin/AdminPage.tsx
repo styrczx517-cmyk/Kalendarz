@@ -34,6 +34,7 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
   const [sortDesc, setSortDesc] = useState(true)
   const [page, setPage] = useState(1)
   const [detailsTarget, setDetailsTarget] = useState<Profile | null>(null)
+  const [verificationTarget, setVerificationTarget] = useState<Profile | null>(null)
   const [passwordTarget, setPasswordTarget] = useState<Profile | null>(null)
   const [temporaryPassword, setTemporaryPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -119,6 +120,7 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
       return { alreadyVerified: Boolean(data.alreadyVerified) }
     },
     onSuccess: async (result, profile) => {
+      setVerificationTarget(null)
       setDetailsTarget((current) => current?.id === profile.id
         ? { ...current, email_verified: true, account_status: current.account_status === 'pending' ? 'active' : current.account_status }
         : current)
@@ -147,10 +149,7 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
   }
   function requestEmailConfirmation(profile: Profile) {
     if (profile.email_verified || profile.account_status !== 'pending' || !profile.email) return
-    const account = profile.email
-    if (window.confirm(`Czy na pewno ręcznie potwierdzić adres e-mail konta ${account}? Użytkownik nie będzie musiał kliknąć linku weryfikacyjnego.`)) {
-      confirmUserEmail.mutate(profile)
-    }
+    setVerificationTarget(profile)
   }
 
   return <section className="page-section">
@@ -209,6 +208,31 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
       <div className="admin-pagination">
         <span>{totalCount.toLocaleString('pl-PL')} kont · strona {page} z {totalPages}</span>
         <div><button className="button secondary" type="button" aria-label="Poprzednia strona" disabled={page <= 1 || isLoading} onClick={() => setPage((value) => Math.max(1, value - 1))}><ChevronLeft size={15} />Wstecz</button><button className="button secondary" type="button" aria-label="Następna strona" disabled={page >= totalPages || isLoading} onClick={() => setPage((value) => value + 1)}>Dalej<ChevronRight size={15} /></button></div>
+      </div>
+    </div>}
+    {verificationTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget && !confirmUserEmail.isPending) setVerificationTarget(null)
+    }}>
+      <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="admin-email-verification-title">
+        <div className="modal-head">
+          <div><span className="eyebrow">WERYFIKACJA E-MAIL</span><h2 id="admin-email-verification-title">Potwierdzić weryfikację?</h2></div>
+          <button className="icon-button" type="button" aria-label="Zamknij" disabled={confirmUserEmail.isPending} onClick={() => setVerificationTarget(null)}><X size={18} /></button>
+        </div>
+        <div className="modal-form">
+          <p className="muted">Konto: <strong>{verificationTarget.email}</strong>. To ręczne potwierdzenie administratora — adres zostanie oznaczony jako zweryfikowany bez kliknięcia przez użytkownika w link.</p>
+          <div className="modal-actions">
+            <button
+              className="button primary"
+              type="button"
+              disabled={confirmUserEmail.isPending}
+              onClick={() => confirmUserEmail.mutate(verificationTarget)}
+            >
+              <CheckCircle2 size={15} />
+              {confirmUserEmail.isPending ? 'Potwierdzanie…' : 'Potwierdź weryfikację'}
+            </button>
+            <button className="button secondary" type="button" disabled={confirmUserEmail.isPending} onClick={() => setVerificationTarget(null)}>Anuluj</button>
+          </div>
+        </div>
       </div>
     </div>}
     {detailsTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setDetailsTarget(null) }}>
