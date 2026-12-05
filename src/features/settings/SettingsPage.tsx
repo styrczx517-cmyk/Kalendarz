@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { z } from 'zod'
 import { getSupabase } from '../../lib/supabase'
 import { useUiStore } from '../../stores/ui'
+import { appRoleLabels, isAppRole } from '../../types/app'
 
 type Props = { userId: string; email: string; displayName: string }
 
@@ -115,7 +116,7 @@ export function SettingsPage({ userId, email, displayName }: Props) {
         <article className="settings-card card">
           <div className="settings-card-head"><span className="settings-icon"><UserRound size={18} /></span><div><span className="eyebrow">PROFIL PUBLICZNY W APLIKACJI</span><h2>Dane użytkownika</h2></div></div>
           <form className="settings-form" onSubmit={profileForm.handleSubmit((values) => saveProfile.mutate(values))}>
-            <div className="profile-identity"><span className="avatar settings-avatar">{(profile?.display_name || displayName || 'U').slice(0, 1).toLocaleUpperCase('pl')}</span><div><strong>{profile?.display_name || displayName}</strong><small>{email}</small></div><span className={`role-badge ${profile?.role ?? 'user'}`}>{profile?.role === 'admin' ? 'Administrator' : 'Użytkownik'}</span></div>
+            <div className="profile-identity"><span className="avatar settings-avatar">{(profile?.display_name || displayName || 'U').slice(0, 1).toLocaleUpperCase('pl')}</span><div><strong>{profile?.display_name || displayName}</strong><small>{email}</small></div><span className={`role-badge ${profile?.role ?? 'user'}`}>{profile && isAppRole(profile.role) ? appRoleLabels[profile.role] : 'Użytkownik'}</span></div>
             <label>Nazwa wyświetlana<input autoComplete="name" maxLength={80} {...profileForm.register('displayName')} /></label>
             {profileForm.formState.errors.displayName && <span className="field-error">{profileForm.formState.errors.displayName.message}</span>}
             <div className="settings-actions"><button className="button primary" disabled={saveProfile.isPending}>{saveProfile.isPending ? 'Zapisywanie…' : 'Zapisz profil'}</button></div>

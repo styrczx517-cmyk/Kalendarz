@@ -1,5 +1,20 @@
 export type Section = 'overview' | 'calendar' | 'tasks' | 'notes' | 'journal' | 'countdowns' | 'habits' | 'mood' | 'projects' | 'time-manager' | 'admin'
 
+export type AppRole = 'owner' | 'admin' | 'moderator' | 'user' | 'guest'
+export const appRoles: AppRole[] = ['owner', 'admin', 'moderator', 'user', 'guest']
+
+export const appRoleLabels: Record<AppRole, string> = {
+  owner: 'Właściciel',
+  admin: 'Administrator',
+  moderator: 'Moderator',
+  user: 'Użytkownik',
+  guest: 'Gość',
+}
+
+export function isAppRole(value: string): value is AppRole {
+  return appRoles.includes(value as AppRole)
+}
+
 export type CalendarEvent = {
   id: string
   title: string

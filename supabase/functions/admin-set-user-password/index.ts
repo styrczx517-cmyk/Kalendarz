@@ -72,8 +72,27 @@ Deno.serve(async (request) => {
     console.error('Could not verify admin role:', profileError.message)
     return Response.json({ error: 'Unable to verify administrator access.' }, { status: 500, headers: corsHeaders })
   }
-  if (profile?.role !== 'admin') {
+  if (profile?.role !== 'admin' && profile?.role !== 'owner') {
     return Response.json({ error: 'Administrator access required.' }, { status: 403, headers: corsHeaders })
+  }
+  const { data: override, error: overrideError } = await adminClient
+    .from('user_permission_overrides')
+    .select('access_level')
+    .eq('user_id', user.id)
+    .eq('module_key', 'user_management')
+    .maybeSingle()
+  const { data: defaultPermission, error: permissionError } = await adminClient
+    .from('role_permissions')
+    .select('access_level')
+    .eq('role', profile.role)
+    .eq('module_key', 'user_management')
+    .maybeSingle()
+  if (overrideError || permissionError) {
+    console.error('Could not verify user-management permission:', overrideError?.message ?? permissionError?.message)
+    return Response.json({ error: 'Unable to verify user-management permission.' }, { status: 500, headers: corsHeaders })
+  }
+  if (profile.role !== 'owner' && (override?.access_level ?? defaultPermission?.access_level) !== 'write') {
+    return Response.json({ error: 'User-management permission required.' }, { status: 403, headers: corsHeaders })
   }
 
   let payload: unknown
@@ -90,6 +109,21 @@ Deno.serve(async (request) => {
   const { targetUserId, password } = payload as Record<string, unknown>
   if (typeof targetUserId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
     return Response.json({ error: 'A valid target user ID is required.' }, { status: 400, headers: corsHeaders })
+  }
+  const { data: targetProfile, error: targetProfileError } = await adminClient
+    .from('profiles')
+    .select('role')
+    .eq('id', targetUserId)
+    .maybeSingle()
+  if (targetProfileError) {
+    console.error('Could not verify target account role:', targetProfileError.message)
+    return Response.json({ error: 'Unable to verify the selected account.' }, { status: 500, headers: corsHeaders })
+  }
+  if (!targetProfile) {
+    return Response.json({ error: 'The selected account was not found.' }, { status: 404, headers: corsHeaders })
+  }
+  if (targetProfile.role === 'owner' && profile.role !== 'owner') {
+    return Response.json({ error: 'Only the application owner can change an owner password.' }, { status: 403, headers: corsHeaders })
   }
   if (typeof password !== 'string' || password.length < 12 || password.length > 72) {
     return Response.json({ error: 'Password must be between 12 and 72 characters.' }, { status: 400, headers: corsHeaders })

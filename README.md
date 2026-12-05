@@ -57,7 +57,7 @@ Nie publikuj pliku `.env.local` i nie umieszczaj w kodzie klucza `service_role`.
    npx supabase functions deploy admin-set-user-password --project-ref TWOJ_PROJECT_REF
    ```
 
-   Funkcja weryfikuje sesję i rolę administratora po stronie serwera. Klucz `service_role` musi pozostać wyłącznie w sekretach Supabase Functions i nigdy nie może trafić do `.env.local`, Cloudflare Pages ani kodu frontendowego.
+   Funkcja weryfikuje sesję, rolę oraz uprawnienie do zarządzania użytkownikami po stronie serwera. Klucz `service_role` musi pozostać wyłącznie w sekretach Supabase Functions i nigdy nie może trafić do `.env.local`, Cloudflare Pages ani kodu frontendowego.
 
 ## Polecenia
 
@@ -75,7 +75,10 @@ Nie publikuj pliku `.env.local` i nie umieszczaj w kodzie klucza `service_role`.
 - Prywatne zadania z terminem, priorytetem i statusem.
 - Habit tracker z celami tygodniowymi, historią postępu, seriami regularności i kolejką offline dla wpisów wykonania.
 - Prywatne wpisy nastroju, refleksje, historia i podsumowanie ostatnich 90 dni; statystyki nie są diagnozą.
-- Rola `admin` i panel administratora do przeglądania profili oraz zmiany ról użytkowników. Konto `styrczxpro@gmail.com` jest automatycznie administratorem po rejestracji.
+- Panel administracyjny ma role OWNER, ADMIN, MODERATOR, USER i GUEST. OWNER i ADMIN zarządzają kontami, MODERATOR ma dostęp do zagregowanego dashboardu, a dashboard nie ujawnia prywatnej treści. OWNER może edytować domyślną macierz uprawnień, a OWNER/ADMIN mogą nadawać indywidualne uprawnienia.
+- Dostęp modułów jest kontrolowany przez `role_permissions`, `user_permission_overrides` i restrykcyjne polityki RLS. USER ma dostęp do własnych modułów, GUEST może tylko czytać kalendarze i wydarzenia, które już zostały mu udostępnione. Role ADMIN nie mogą nadać ani odebrać roli OWNER; baza blokuje usunięcie ostatniego OWNER.
+- Panel użytkowników ma wyszukiwanie, filtry, sortowanie i paginację po stronie serwera; osobno pokazuje status konta (aktywne/zablokowane/oczekujące), weryfikację adresu e-mail, ostatnie logowanie oraz liczbę wydarzeń, zadań i notatek bez ujawniania ich treści. Zmiana roli wymaga potwierdzenia.
+- Konto `styrczxpro@gmail.com` jest OWNER-em aplikacji. Migracja weryfikuje obecność tego konta i zachowuje pozostałe role administratorów jako ADMIN.
 - Administrator może ustawić użytkownikowi hasło tymczasowe przez zabezpieczoną Supabase Edge Function; użytkownik nie jest automatycznie wylogowywany i powinien zmienić hasło po zalogowaniu.
 - Ustawienia konta: edycja nazwy profilu, zmiana hasła i e-maila z potwierdzeniem, wybór motywu, wylogowanie z bieżącego lub wszystkich urządzeń.
 - Prywatne notatki z formatowaniem Tiptap, listami, checklistami, linkami, tabelami, ulubionymi i przypinaniem; automatyczny zapis oraz wersje poprzedniej treści.
@@ -90,6 +93,7 @@ Nie publikuj pliku `.env.local` i nie umieszczaj w kodzie klucza `service_role`.
 - Fundament projektu, motywy, PWA, Supabase Auth oraz schemat kalendarza: przygotowane.
 - Kalendarz, wydarzenia, zadania, notatki i podstawowy dziennik: przygotowane jako pierwsze wersje.
 - Habits tracker i prywatny mood tracker: zaimplementowane z walidacją Zod, formularzami React Hook Form, RLS i lokalną kolejką offline dla wpisów nawyków.
+- Admin V2 — etap dashboardu, katalogu użytkowników oraz systemu ról i uprawnień: implementacja lokalna; wymaga zastosowania nowych migracji i wdrożenia Edge Function po ich zatwierdzeniu.
 - Kolejne etapy: współdzielenie i zaproszenia, Personal Vault/Storage, powiadomienia, import/eksport i backupy, projekty, pełny Time Manager, widżety, wyszukiwanie globalne, rozbudowane statystyki i dalsze scenariusze offline.
 
 ## Zakres i bezpieczeństwo
