@@ -106,9 +106,15 @@ Deno.serve(async (request) => {
     return Response.json({ error: 'Invalid request body.' }, { status: 400, headers: corsHeaders })
   }
 
-  const targetUserId = (payload as Record<string, unknown>).targetUserId
+  const requestBody = payload as Record<string, unknown>
+  const targetUserId = requestBody.targetUserId
+  const requestedAction = requestBody.action
+  const action = requestedAction === undefined ? 'confirm' : requestedAction
   if (typeof targetUserId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(targetUserId)) {
     return Response.json({ error: 'A valid target user ID is required.' }, { status: 400, headers: corsHeaders })
+  }
+  if (action !== 'confirm' && action !== 'resend') {
+    return Response.json({ error: 'A valid email verification action is required.' }, { status: 400, headers: corsHeaders })
   }
 
   const { data: targetProfile, error: targetProfileError } = await adminClient
@@ -124,7 +130,7 @@ Deno.serve(async (request) => {
     return Response.json({ error: 'The selected account was not found.' }, { status: 404, headers: corsHeaders })
   }
   if (targetProfile.role === 'owner' && profile.role !== 'owner') {
-    return Response.json({ error: 'Only the application owner can confirm an owner email address.' }, { status: 403, headers: corsHeaders })
+    return Response.json({ error: 'Only the application owner can manage an owner email address.' }, { status: 403, headers: corsHeaders })
   }
 
   const { data: targetAuthUser, error: targetAuthError } = await adminClient.auth.admin.getUserById(targetUserId)
@@ -135,6 +141,38 @@ Deno.serve(async (request) => {
   if (!targetAuthUser.user) {
     return Response.json({ error: 'The selected account was not found.' }, { status: 404, headers: corsHeaders })
   }
+  if (action === 'resend') {
+    const targetEmail = targetAuthUser.user.email
+    if (!targetEmail) {
+      return Response.json({ error: 'The selected account has no email address.' }, { status: 400, headers: corsHeaders })
+    }
+
+    const verificationRevoked = Boolean(targetAuthUser.user.email_confirmed_at)
+    if (verificationRevoked) {
+      const { error: revokeError } = await adminClient.auth.admin.updateUserById(targetUserId, { email_confirm: false })
+      if (revokeError) {
+        console.error('Could not revoke target user email confirmation:', revokeError.message)
+        return Response.json({ error: 'Unable to revoke the selected email confirmation.' }, { status: 400, headers: corsHeaders })
+      }
+    }
+
+    const { error: resendError } = await authClient.auth.resend({
+      type: 'signup',
+      email: targetEmail,
+      options: { emailRedirectTo: origin ?? productionOrigin },
+    })
+    if (resendError) {
+      console.error('Could not send a new email verification link:', resendError.message)
+      const message = verificationRevoked
+        ? 'The old email confirmation was revoked, but the new link could not be sent. Try sending it again.'
+        : 'Unable to send a new email verification link. Try again later.'
+      return Response.json({ error: message }, { status: resendError.status === 429 ? 429 : 502, headers: corsHeaders })
+    }
+
+    console.info('Administrator requested new email verification.', { adminUserId: user.id, targetUserId, verificationRevoked })
+    return Response.json({ success: true, verificationRevoked }, { status: 200, headers: corsHeaders })
+  }
+
   if (targetAuthUser.user.email_confirmed_at) {
     return Response.json({ success: true, alreadyVerified: true }, { status: 200, headers: corsHeaders })
   }

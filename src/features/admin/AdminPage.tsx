@@ -132,6 +132,42 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
     },
     onError: (reason) => toast.error(reason instanceof Error ? reason.message : 'Nie udało się potwierdzić adresu e-mail.'),
   })
+  const resendUserEmail = useMutation({
+    mutationFn: async (profile: Profile) => {
+      const { data, error: functionError } = await getSupabase().functions.invoke('admin-confirm-user-email', {
+        body: { targetUserId: profile.id, action: 'resend' },
+      })
+      if (functionError) {
+        if (functionError.context instanceof Response) {
+          const responseBody: unknown = await functionError.context.clone().json()
+          if (responseBody && typeof responseBody === 'object' && 'error' in responseBody && typeof responseBody.error === 'string') {
+            throw new Error(responseBody.error)
+          }
+        }
+        throw functionError
+      }
+      if (!data?.success) throw new Error('Serwer nie potwierdził wysłania nowego linku weryfikacyjnego.')
+      return { verificationRevoked: Boolean(data.verificationRevoked) }
+    },
+    onSuccess: async (result, profile) => {
+      setVerificationTarget(null)
+      setDetailsTarget((current) => current?.id === profile.id
+        ? { ...current, email_verified: false, account_status: current.account_status === 'active' ? 'pending' : current.account_status }
+        : current)
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-user-directory'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-dashboard-summary'] }),
+      ])
+      toast.success(result.verificationRevoked
+        ? 'Cofnięto potwierdzenie i wysłano nowy link weryfikacyjny.'
+        : 'Wysłano ponownie link weryfikacyjny.')
+    },
+    onError: async (reason) => {
+      await queryClient.invalidateQueries({ queryKey: ['admin-user-directory'] })
+      toast.error(reason instanceof Error ? reason.message : 'Nie udało się wysłać nowego linku weryfikacyjnego.')
+    },
+  })
+  const verificationPending = confirmUserEmail.isPending || resendUserEmail.isPending
   const totalCount = profiles[0]?.total_count ?? 0
   const totalPages = Math.max(1, Math.ceil(totalCount / 25))
   function submitPasswordChange(event: FormEvent<HTMLFormElement>) {
@@ -147,8 +183,8 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
     }
     changeUserPassword.mutate({ profile: passwordTarget, password: temporaryPassword })
   }
-  function requestEmailConfirmation(profile: Profile) {
-    if (profile.email_verified || profile.account_status !== 'pending' || !profile.email) return
+  function openEmailVerification(profile: Profile) {
+    if (!profile.email || (actorRole !== 'owner' && profile.role === 'owner')) return
     setVerificationTarget(profile)
   }
 
@@ -189,13 +225,13 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
           {appRoles.map((role) => <option key={role} value={role} disabled={role === 'owner' && actorRole !== 'owner'}>{appRoleLabels[role]}</option>)}
         </select>
         <span className="admin-row-actions">
-          {!profile.email_verified && profile.account_status === 'pending' && profile.email && <button
+          {profile.email && (actorRole === 'owner' || profile.role !== 'owner') && <button
             className="button secondary admin-password-button"
             type="button"
-            disabled={confirmUserEmail.isPending}
-            aria-label={`Potwierdź adres e-mail: ${profile.email || profile.display_name || profile.id}`}
-            onClick={() => requestEmailConfirmation(profile)}
-          ><CheckCircle2 size={14} />Potwierdź e-mail</button>}
+            disabled={verificationPending}
+            aria-label={`Zarządzaj weryfikacją e-mail: ${profile.email}`}
+            onClick={() => openEmailVerification(profile)}
+          ><CheckCircle2 size={14} />Weryfikacja</button>}
           <button className="button secondary admin-password-button" type="button" aria-label={`Szczegóły konta: ${profile.email || profile.display_name || profile.id}`} onClick={() => setDetailsTarget(profile)}><Eye size={14} />Szczegóły</button>
           <button className="button secondary admin-password-button" type="button" disabled={actorRole !== 'owner' && profile.role === 'owner'} aria-label={`Ustaw hasło tymczasowe: ${profile.email || profile.display_name || profile.id}`} onClick={() => {
             setPasswordTarget(profile)
@@ -211,26 +247,36 @@ export function AdminUsersPage({ actorRole }: { actorRole: 'owner' | 'admin' }) 
       </div>
     </div>}
     {verificationTarget && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget && !confirmUserEmail.isPending) setVerificationTarget(null)
+      if (event.target === event.currentTarget && !verificationPending) setVerificationTarget(null)
     }}>
       <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="admin-email-verification-title">
         <div className="modal-head">
-          <div><span className="eyebrow">WERYFIKACJA E-MAIL</span><h2 id="admin-email-verification-title">Potwierdzić weryfikację?</h2></div>
-          <button className="icon-button" type="button" aria-label="Zamknij" disabled={confirmUserEmail.isPending} onClick={() => setVerificationTarget(null)}><X size={18} /></button>
+          <div><span className="eyebrow">WERYFIKACJA E-MAIL</span><h2 id="admin-email-verification-title">{verificationTarget.email_verified ? 'Poproś o ponowną weryfikację' : 'Weryfikacja adresu e-mail'}</h2></div>
+          <button className="icon-button" type="button" aria-label="Zamknij" disabled={verificationPending} onClick={() => setVerificationTarget(null)}><X size={18} /></button>
         </div>
         <div className="modal-form">
-          <p className="muted">Konto: <strong>{verificationTarget.email}</strong>. To ręczne potwierdzenie administratora — adres zostanie oznaczony jako zweryfikowany bez kliknięcia przez użytkownika w link.</p>
+          <p className="muted">
+            Konto: <strong>{verificationTarget.email}</strong>. {verificationTarget.email_verified
+              ? 'Wysłanie nowego linku cofnie obecne potwierdzenie. Aktywne sesje użytkownika nie zostaną automatycznie wylogowane.'
+              : 'Możesz wysłać nowy link do potwierdzenia albo oznaczyć adres jako zweryfikowany ręcznie.'}
+          </p>
           <div className="modal-actions">
             <button
               className="button primary"
               type="button"
-              disabled={confirmUserEmail.isPending}
-              onClick={() => confirmUserEmail.mutate(verificationTarget)}
+              disabled={verificationPending}
+              onClick={() => resendUserEmail.mutate(verificationTarget)}
             >
               <CheckCircle2 size={15} />
-              {confirmUserEmail.isPending ? 'Potwierdzanie…' : 'Potwierdź weryfikację'}
+              {resendUserEmail.isPending ? 'Wysyłanie…' : verificationTarget.email_verified ? 'Unieważnij i wyślij link' : 'Wyślij link ponownie'}
             </button>
-            <button className="button secondary" type="button" disabled={confirmUserEmail.isPending} onClick={() => setVerificationTarget(null)}>Anuluj</button>
+            {!verificationTarget.email_verified && <button
+              className="button secondary"
+              type="button"
+              disabled={verificationPending}
+              onClick={() => confirmUserEmail.mutate(verificationTarget)}
+            >{confirmUserEmail.isPending ? 'Potwierdzanie…' : 'Potwierdź ręcznie'}</button>}
+            <button className="button secondary" type="button" disabled={verificationPending} onClick={() => setVerificationTarget(null)}>Anuluj</button>
           </div>
         </div>
       </div>
